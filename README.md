@@ -91,7 +91,7 @@ Below are some screenshots showcasing the app.
 
 2. **Clone or download** this repository:
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/gbazad93/Shapefile-Viewer-Editor-for-Agronomy.git
    cd Shapefile-Viewer-Editor-for-Agronomy
    ```
 
@@ -201,7 +201,7 @@ Additional dependencies installed automatically:
 - **Charts**: Visual analysis with histograms and plots
 
 #### 🧭­ Spatial Tools
-- Access via `Tools â†’ Spatial Tools`
+- Access via `Tools → Spatial Tools`
 - **Buffer**: Create offset geometries
 - **Dissolve**: Merge features by attribute
 - **Clip/Intersect/Union**: Overlay with another layer
@@ -214,7 +214,7 @@ Additional dependencies installed automatically:
 - `Map Viewer → Export PNG/PDF`
 
 #### 🖨️ Print & Layout
-- `Map Viewer â†’ Layout Designer`
+- `Map Viewer → Layout Designer`
 - Add **title, legend, scale bar, and north arrow**
 - Export layout to **PNG/PDF**
 
