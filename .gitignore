@@ -10,4 +10,6 @@
 
 # cashed files
 __pycache__/
+.pytest_cache/
+.venv/
 nul
