@@ -1,0 +1,10 @@
+# Test-only dependencies. Not required to run the application.
+#
+#   python -m venv .venv
+#   source .venv/bin/activate          # Linux / macOS
+#   .venv\Scripts\activate             # Windows
+#   pip install -r requirements.txt -r requirements-dev.txt
+#   QT_QPA_PLATFORM=offscreen PYTEST_QT_API=pyside6 pytest
+
+pytest>=8.3
+pytest-qt>=4.4
