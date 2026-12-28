@@ -223,6 +223,9 @@ class MainWindow(QMainWindow):
         self.shapefile_path = None
         self.gdf = None
         self.attr_columns = []
+        # Source geometry for each table row, in load order. Cell UserRole data
+        # keeps that pairing if the user later sorts, deletes, or adds rows.
+        self.row_geometries = []
 
     def apply_table_theme(self):
         """Apply styling to the table widget."""
@@ -320,6 +323,7 @@ class MainWindow(QMainWindow):
         if self.gdf is None or len(self.attr_columns) == 0:
             self.tableWidget.setRowCount(0)
             self.tableWidget.setColumnCount(0)
+            self.row_geometries = []
             return
         df_attrs = self.gdf[self.attr_columns].copy()
         num_rows = len(df_attrs)
@@ -328,11 +332,17 @@ class MainWindow(QMainWindow):
         self.tableWidget.setRowCount(num_rows)
         self.tableWidget.setColumnCount(num_cols)
         self.tableWidget.setHorizontalHeaderLabels(df_attrs.columns.tolist())
+        self.row_geometries = [
+            self.gdf.geometry.iloc[row_idx] if "geometry" in self.gdf.columns else None
+            for row_idx in range(num_rows)
+        ]
         for row_idx in range(num_rows):
+            geometry = self.row_geometries[row_idx]
             for col_idx in range(num_cols):
                 val = df_attrs.iat[row_idx, col_idx]
                 item = QTableWidgetItem(str(val))
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+                item.setData(Qt.ItemDataRole.UserRole, geometry)
                 self.tableWidget.setItem(row_idx, col_idx, item)
         self.apply_table_theme()
         self.filterColumnCombo.clear()
@@ -361,6 +371,7 @@ class MainWindow(QMainWindow):
         for row in range(row_count):
             item = QTableWidgetItem(default_value)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+            item.setData(Qt.ItemDataRole.UserRole, self._geometry_for_table_row(row))
             self.tableWidget.setItem(row, col_index, item)
         self.attr_columns.append(col_name)
         self.apply_table_theme()
@@ -384,6 +395,7 @@ class MainWindow(QMainWindow):
         """Add a new row to the table."""
         row_count = self.tableWidget.rowCount()
         self.tableWidget.insertRow(row_count)
+        self.row_geometries.append(None)
         self.apply_table_theme()
 
     def delete_row(self):
@@ -393,6 +405,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Delete Row", "No row selected.")
             return
         self.tableWidget.removeRow(row_index)
+        self.row_geometries = [
+            self._geometry_for_table_row(remaining)
+            for remaining in range(self.tableWidget.rowCount())
+        ]
         self.apply_table_theme()
 
     def mass_update(self):
@@ -432,6 +448,53 @@ class MainWindow(QMainWindow):
                                 pass
             QMessageBox.information(self, "Success", "Mass update operation applied.")
 
+    def _geometry_for_table_row(self, row_idx):
+        """Return the source geometry stored on this table row, if any."""
+        for col_idx in range(self.tableWidget.columnCount()):
+            item = self.tableWidget.item(row_idx, col_idx)
+            if item is None:
+                continue
+            geometry = item.data(Qt.ItemDataRole.UserRole)
+            if geometry is not None:
+                return geometry
+        if 0 <= row_idx < len(self.row_geometries) and self.tableWidget.columnCount() == 0:
+            return self.row_geometries[row_idx]
+        return None
+
+    def _table_attribute_records(self):
+        """Read the current attribute table into row dictionaries."""
+        records = []
+        for row_idx in range(self.tableWidget.rowCount()):
+            row_data = {}
+            for col_idx, col_name in enumerate(self.attr_columns):
+                item = self.tableWidget.item(row_idx, col_idx)
+                val_str = item.text() if item else ""
+                if (
+                    self.gdf is not None
+                    and col_name in self.gdf.columns
+                    and pd.api.types.is_numeric_dtype(self.gdf[col_name])
+                ):
+                    try:
+                        val = float(val_str)
+                    except ValueError:
+                        val = None
+                else:
+                    val = val_str
+                row_data[col_name] = val
+            records.append(row_data)
+        return records
+
+    def _current_layer_from_table(self):
+        """Build a GeoDataFrame from the table and each remaining row's geometry."""
+        records = self._table_attribute_records()
+        updated_df = pd.DataFrame(records, columns=self.attr_columns)
+        geometries = [
+            self._geometry_for_table_row(row_idx)
+            for row_idx in range(self.tableWidget.rowCount())
+        ]
+        crs = None if self.gdf is None else self.gdf.crs
+        return gpd.GeoDataFrame(updated_df, geometry=geometries, crs=crs)
+
     def save_shapefile(self):
         """Save the shapefile with current edits."""
         if self.gdf is None:
@@ -442,30 +505,10 @@ class MainWindow(QMainWindow):
         )
         if not save_path:
             return
-        records = []
-        for row_idx in range(self.tableWidget.rowCount()):
-            row_data = {}
-            for col_idx, col_name in enumerate(self.attr_columns):
-                item = self.tableWidget.item(row_idx, col_idx)
-                val_str = item.text() if item else ""
-                if col_name in self.gdf.columns and pd.api.types.is_numeric_dtype(
-                    self.gdf[col_name]
-                ):
-                    try:
-                        val = float(val_str)
-                    except ValueError:
-                        val = None
-                else:
-                    val = val_str
-                row_data[col_name] = val
-            records.append(row_data)
-        updated_df = pd.DataFrame(records, columns=self.attr_columns)
-        if "geometry" in self.gdf.columns:
-            geom = self.gdf["geometry"]
-        else:
+        if "geometry" not in self.gdf.columns:
             QMessageBox.critical(self, "Error", "No geometry found in the GeoDataFrame.")
             return
-        new_gdf = gpd.GeoDataFrame(updated_df, geometry=geom, crs=self.gdf.crs)
+        new_gdf = self._current_layer_from_table()
         try:
             new_gdf.to_file(save_path, driver="ESRI Shapefile")
             QMessageBox.information(
@@ -474,6 +517,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved: {save_path}")
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to save shapefile:\n{str(e)}")
+            return
         self.gdf = new_gdf
 
     def export_geojson(self):
@@ -489,7 +533,7 @@ class MainWindow(QMainWindow):
         if not file_path.lower().endswith(".geojson"):
             file_path += ".geojson"
         try:
-            self.gdf.to_file(file_path, driver="GeoJSON")
+            self._current_layer_from_table().to_file(file_path, driver="GeoJSON")
             QMessageBox.information(self, "Export Complete", f"Saved to:\n{file_path}")
         except Exception as e:
             QMessageBox.critical(self, "Export Error", f"Failed to export GeoJSON:\n{str(e)}")
@@ -507,7 +551,7 @@ class MainWindow(QMainWindow):
         if not file_path.lower().endswith(".gpkg"):
             file_path += ".gpkg"
         try:
-            self.gdf.to_file(file_path, driver="GPKG", layer="data")
+            self._current_layer_from_table().to_file(file_path, driver="GPKG", layer="data")
             QMessageBox.information(self, "Export Complete", f"Saved to:\n{file_path}")
         except Exception as e:
             QMessageBox.critical(self, "Export Error", f"Failed to export GeoPackage:\n{str(e)}")
@@ -525,7 +569,8 @@ class MainWindow(QMainWindow):
         if not file_path.lower().endswith(".csv"):
             file_path += ".csv"
         try:
-            df = self.gdf.drop(columns=["geometry"]) if "geometry" in self.gdf.columns else self.gdf
+            current = self._current_layer_from_table()
+            df = current.drop(columns=["geometry"]) if "geometry" in current.columns else current
             df.to_csv(file_path, index=False)
             QMessageBox.information(self, "Export Complete", f"Saved to:\n{file_path}")
         except Exception as e:
