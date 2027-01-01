@@ -46,12 +46,14 @@ class SpatialToolsDialog(QDialog):
 
         self.stack = QStackedWidget()
         self.stack_map = {}
+        self.overlay_path_fields = {}
 
         self.stack_map["Buffer"] = self._build_buffer_widget()
         self.stack_map["Dissolve"] = self._build_dissolve_widget()
-        self.stack_map["Clip"] = self._build_overlay_widget()
-        self.stack_map["Intersect"] = self._build_overlay_widget()
-        self.stack_map["Union"] = self._build_overlay_widget()
+        self.stack_map["Clip"] = self._build_overlay_widget("Clip")
+        self.stack_map["Intersect"] = self._build_overlay_widget("Intersect")
+        self.stack_map["Union"] = self._build_overlay_widget("Union")
+        self.overlay_path = self.overlay_path_fields["Union"]
         self.stack_map["Calculate Area"] = self._build_area_widget()
         self.stack_map["Calculate Length"] = self._build_length_widget()
 
@@ -90,14 +92,17 @@ class SpatialToolsDialog(QDialog):
         layout.addRow("Dissolve by:", self.dissolve_field)
         return widget
 
-    def _build_overlay_widget(self):
+    def _build_overlay_widget(self, operation):
         widget = QWidget()
         layout = QFormLayout(widget)
         path_layout = QHBoxLayout()
-        self.overlay_path = QLineEdit()
+        path_edit = QLineEdit()
+        self.overlay_path_fields[operation] = path_edit
         browse_btn = QPushButton("Browse")
-        browse_btn.clicked.connect(self._browse_overlay)
-        path_layout.addWidget(self.overlay_path)
+        browse_btn.clicked.connect(
+            lambda _checked=False, edit=path_edit: self._browse_overlay(edit)
+        )
+        path_layout.addWidget(path_edit)
         path_layout.addWidget(browse_btn)
         layout.addRow("Overlay layer:", path_layout)
         return widget
@@ -118,8 +123,14 @@ class SpatialToolsDialog(QDialog):
 
     def _on_operation_changed(self, operation):
         self.stack.setCurrentWidget(self.stack_map[operation])
+        if operation in self.overlay_path_fields:
+            self.overlay_path = self.overlay_path_fields[operation]
 
-    def _browse_overlay(self):
+    def _current_overlay_path_edit(self):
+        operation = self.operation_combo.currentText()
+        return self.overlay_path_fields.get(operation, self.overlay_path)
+
+    def _browse_overlay(self, path_edit=None):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Select Overlay Layer",
@@ -127,10 +138,11 @@ class SpatialToolsDialog(QDialog):
             "Vector Files (*.shp *.geojson *.gpkg);;All Files (*)"
         )
         if file_path:
-            self.overlay_path.setText(file_path)
+            target = path_edit if path_edit is not None else self._current_overlay_path_edit()
+            target.setText(file_path)
 
     def _load_overlay_layer(self):
-        path = self.overlay_path.text().strip()
+        path = self._current_overlay_path_edit().text().strip()
         if not path:
             QMessageBox.warning(self, "Missing File", "Please select an overlay layer.")
             return None

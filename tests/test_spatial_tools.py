@@ -2,7 +2,8 @@
 
 import geopandas as gpd
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox, QPushButton
 from shapely.geometry import box
 
 from spatial_tools import SpatialToolsDialog
@@ -268,3 +269,149 @@ def test_overlay_with_a_missing_file_reports_the_read_error(qtbot, monkeypatch, 
     assert errors
     assert errors[0][1] == "Error"
     assert "Failed to read overlay layer" in errors[0][2]
+
+
+def _page_overlay_edit(dlg, operation):
+    dlg.operation_combo.setCurrentText(operation)
+    edits = dlg.stack_map[operation].findChildren(QLineEdit)
+    assert len(edits) == 1
+    return edits[0]
+
+
+def _stub_overlay_dialogs(monkeypatch):
+    monkeypatch.setattr(
+        "spatial_tools.QMessageBox.warning",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "spatial_tools.QMessageBox.critical",
+        lambda *args, **kwargs: None,
+    )
+
+
+def _click_page_browse(qtbot, dlg, operation):
+    dlg.operation_combo.setCurrentText(operation)
+    dlg.show()
+    buttons = [
+        button
+        for button in dlg.stack_map[operation].findChildren(QPushButton)
+        if button.text() == "Browse"
+    ]
+    assert len(buttons) == 1
+    qtbot.mouseClick(buttons[0], Qt.MouseButton.LeftButton)
+
+
+def test_clip_uses_the_path_shown_on_the_clip_page(qtbot, monkeypatch, tmp_path):
+    _stub_overlay_dialogs(monkeypatch)
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    dlg = SpatialToolsDialog(source)
+    clip_edit = _page_overlay_edit(dlg, "Clip")
+    clip_edit.setText(str(path))
+
+    _run(qtbot, dlg)
+
+    assert dlg.result_gdf.geometry.area.sum() == pytest.approx(50)
+    assert dlg.status_message == "Clip completed."
+
+
+def test_intersect_uses_the_path_shown_on_the_intersect_page(qtbot, monkeypatch, tmp_path):
+    _stub_overlay_dialogs(monkeypatch)
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    dlg = SpatialToolsDialog(source)
+    intersect_edit = _page_overlay_edit(dlg, "Intersect")
+    intersect_edit.setText(str(path))
+
+    _run(qtbot, dlg)
+
+    assert len(dlg.result_gdf) == 1
+    assert dlg.result_gdf.geometry.area.iloc[0] == pytest.approx(50)
+    assert dlg.status_message == "Intersect completed."
+
+
+def test_clip_browse_writes_the_clip_page_field(qtbot, monkeypatch, tmp_path):
+    _stub_overlay_dialogs(monkeypatch)
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    monkeypatch.setattr(
+        "spatial_tools.QFileDialog.getOpenFileName",
+        lambda *args, **kwargs: (str(path), "GeoJSON"),
+    )
+    dlg = SpatialToolsDialog(source)
+    clip_edit = _page_overlay_edit(dlg, "Clip")
+    union_edit = dlg.stack_map["Union"].findChildren(QLineEdit)[0]
+
+    _click_page_browse(qtbot, dlg, "Clip")
+
+    assert clip_edit.text() == str(path)
+    assert union_edit.text() == ""
+
+    _run(qtbot, dlg)
+
+    assert dlg.result_gdf.geometry.area.sum() == pytest.approx(50)
+    assert dlg.status_message == "Clip completed."
+
+
+def test_intersect_browse_writes_the_intersect_page_field(qtbot, monkeypatch, tmp_path):
+    _stub_overlay_dialogs(monkeypatch)
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    monkeypatch.setattr(
+        "spatial_tools.QFileDialog.getOpenFileName",
+        lambda *args, **kwargs: (str(path), "GeoJSON"),
+    )
+    dlg = SpatialToolsDialog(source)
+    intersect_edit = _page_overlay_edit(dlg, "Intersect")
+    union_edit = dlg.stack_map["Union"].findChildren(QLineEdit)[0]
+
+    _click_page_browse(qtbot, dlg, "Intersect")
+
+    assert intersect_edit.text() == str(path)
+    assert union_edit.text() == ""
+
+    _run(qtbot, dlg)
+
+    assert len(dlg.result_gdf) == 1
+    assert dlg.result_gdf.geometry.area.iloc[0] == pytest.approx(50)
+    assert dlg.status_message == "Intersect completed."
+
+
+def test_union_uses_the_path_shown_on_the_union_page(qtbot, monkeypatch, tmp_path):
+    _stub_overlay_dialogs(monkeypatch)
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    dlg = SpatialToolsDialog(source)
+    union_edit = _page_overlay_edit(dlg, "Union")
+    union_edit.setText(str(path))
+
+    _run(qtbot, dlg)
+
+    assert dlg.result_gdf.geometry.area.sum() == pytest.approx(150)
+    assert dlg.status_message == "Union completed."
+
+
+def test_clip_does_not_use_a_path_entered_only_on_the_union_page(qtbot, monkeypatch, tmp_path):
+    warnings = []
+    monkeypatch.setattr(
+        "spatial_tools.QMessageBox.warning",
+        lambda *args, **kwargs: warnings.append(args),
+    )
+    source, overlay = _overlay_squares()
+    path = tmp_path / "overlay.geojson"
+    overlay.to_file(path, driver="GeoJSON")
+    dlg = SpatialToolsDialog(source)
+    union_edit = _page_overlay_edit(dlg, "Union")
+    union_edit.setText(str(path))
+    dlg.operation_combo.setCurrentText("Clip")
+
+    _run(qtbot, dlg)
+
+    assert dlg.result_gdf is None
+    assert warnings
+    assert warnings[0][1] == "Missing File"
