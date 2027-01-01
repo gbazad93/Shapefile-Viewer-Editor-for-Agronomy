@@ -582,7 +582,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "No Shapefile Loaded", "Please open a shapefile first.")
             return
         try:
-            dlg = MapDialog(self.gdf, parent=self)
+            dlg = MapDialog(self._current_layer_from_table(), parent=self)
             dlg.exec()
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open map viewer:\n{str(e)}")
@@ -593,7 +593,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Statistics", "No shapefile loaded.")
             return
         try:
-            dlg = StatisticsDialog(self.gdf, parent=self)
+            dlg = StatisticsDialog(self._current_layer_from_table(), parent=self)
             dlg.exec()
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open statistics:\n{str(e)}")
@@ -608,7 +608,7 @@ class MainWindow(QMainWindow):
         if self.gdf is None:
             QMessageBox.warning(self, "No Shapefile Loaded", "Please open a shapefile first.")
             return
-        dlg = SpatialToolsDialog(self.gdf, self)
+        dlg = SpatialToolsDialog(self._current_layer_from_table(), self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_gdf is not None:
             self.gdf = dlg.result_gdf
             self.attr_columns = [c for c in self.gdf.columns if c != "geometry"]
