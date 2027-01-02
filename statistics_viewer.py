@@ -54,6 +54,14 @@ class StatisticsDialog(QDialog):
 
         main_layout.addWidget(self.tabs)
 
+    def _geometry_types_text(self):
+        """List geometry types, labeling features that have no geometry."""
+        labels = [
+            str(geom_type)
+            for geom_type in self.gdf.geom_type.fillna("Missing").unique()
+        ]
+        return ", ".join(labels)
+
     def _create_general_tab(self):
         """Create the general information tab."""
         widget = QWidget()
@@ -78,7 +86,7 @@ class StatisticsDialog(QDialog):
         info_items = [
             ("Number of Features:", str(num_features)),
             ("Number of Attributes:", str(num_attributes)),
-            ("Geometry Types:", ", ".join(self.gdf.geom_type.unique())),
+            ("Geometry Types:", self._geometry_types_text()),
             ("Coordinate Reference System:", str(self.gdf.crs) if self.gdf.crs else "None"),
             ("EPSG Code:", str(self.gdf.crs.to_epsg()) if self.gdf.crs and self.gdf.crs.to_epsg() else "N/A"),
         ]
@@ -274,8 +282,11 @@ class StatisticsDialog(QDialog):
 
             # Chart 2: Geometry type distribution
             geom_types = self.gdf.geom_type.value_counts()
-            ax2.pie(geom_types.values, labels=geom_types.index, autopct='%1.1f%%',
-                   colors=['#ff9999', '#66b3ff', '#99ff99', '#ffcc99'])
+            if geom_types.empty:
+                ax2.text(0.5, 0.5, "No geometry types", ha="center", va="center")
+            else:
+                ax2.pie(geom_types.values, labels=geom_types.index, autopct='%1.1f%%',
+                       colors=['#ff9999', '#66b3ff', '#99ff99', '#ffcc99'])
             ax2.set_title('Geometry Type Distribution')
 
             # Chart 3: Feature count

@@ -7,6 +7,7 @@ from shapely.geometry import box
 from about_dialog import AboutDialog
 from layers import squares
 from layout_designer import MapLayoutDialog
+from main import MainWindow
 from qt_helpers import click
 from statistics_viewer import StatisticsDialog
 
@@ -77,6 +78,46 @@ def test_statistics_for_a_layer_without_a_crs(qtbot):
     assert "None" in texts
     assert "N/A" in texts
     assert "Note: Area calculations require a projected coordinate system." in texts
+
+
+def test_show_statistics_opens_after_add_row_with_missing_geometry(
+    qtbot, monkeypatch, tmp_path
+):
+    path = tmp_path / "squares.shp"
+    squares().to_file(path)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    window.load_shapefile(str(path))
+    click(qtbot, window, "Add Row")
+
+    opened = []
+    errors = []
+
+    def _exec(self):
+        opened.append(self)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(StatisticsDialog, "exec", _exec)
+    monkeypatch.setattr(
+        "main.QMessageBox.critical",
+        lambda *args, **kwargs: errors.append(args),
+    )
+
+    window.show_statistics()
+
+    assert errors == []
+    assert len(opened) == 1
+    dlg = opened[0]
+    assert [dlg.tabs.tabText(index) for index in range(dlg.tabs.count())] == [
+        "General Info",
+        "Spatial Info",
+        "Attributes",
+        "Charts",
+    ]
+    texts = _label_texts(dlg)
+    assert "Polygon, Missing" in texts
+    assert "4" in texts
 
 
 def test_about_dialog_shows_version_and_closes(qtbot):
